@@ -353,6 +353,44 @@
     .f-sum-lbl { font-size: 0.68rem; color: var(--muted); font-weight: 800; }
     .f-sum-val { font-size: 0.94rem; font-weight: 900; font-variant-numeric: tabular-nums; margin-top: 2px; }
 
+    /* 配分UI（生前贈与など） */
+    .alloc-box {
+      background: #fff;
+      border: 2px solid var(--ink);
+      border-radius: 12px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .alloc-row {
+      display: grid;
+      grid-template-columns: 82px auto 1fr;
+      align-items: center;
+      gap: 6px;
+    }
+    .alloc-row input {
+      width: 100%; background: var(--surface-soft); color: var(--ink);
+      border: 2px solid var(--ink); border-radius: 8px; padding: 6px 8px;
+      font-size: 0.88rem; font-weight: 800; text-align: right;
+    }
+    .alloc-row select {
+      width: 100%; background: var(--surface-soft); color: var(--ink);
+      border: 2px solid var(--ink); border-radius: 8px; padding: 6px 8px;
+      font-size: 0.86rem; font-weight: 700;
+    }
+    .target-checks {
+      background: #fff;
+      border: 2px solid var(--ink);
+      border-radius: 12px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 170px;
+      overflow-y: auto;
+    }
+
     /* リスト共通 */
     .kv-row { display: flex; justify-content: space-between; font-size: 0.86rem; padding: 7px 0; border-bottom: 2px dashed #e2e8f0; }
     .kv-row:last-child { border-bottom: none; }
@@ -402,6 +440,7 @@
     .t-inc { background: #a7f3d0; color: #064e3b; }
     .t-reinv { background: #ddd6fe; color: #4c1d95; }
     .t-exp { background: #fecdd3; color: #881337; }
+    .t-chg { background: #e0f2fe; color: #0369a1; }
 
     /* サメモチーフ ボトムナビ */
     .bottom-nav-wrap {
@@ -506,6 +545,9 @@
     }
     .toast.show { transform: translateX(-50%) translateY(0); }
   </style>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<meta name="theme-color" content="#0f2a4a">
 </head>
 <body>
   <div class="toast" id="toast">反映しました！</div>
@@ -748,11 +790,11 @@
             <div class="f-sum-val" style="color:var(--red);" id="fSumExp">0万円</div>
           </div>
           <div class="f-sum-box">
-            <div class="f-sum-lbl">再投資予定額</div>
+            <div class="f-sum-lbl">移行・再投資</div>
             <div class="f-sum-val" style="color:var(--purple);" id="fSumReinv">0万円</div>
           </div>
         </div>
-        <div class="hint" style="margin-top:8px;">※「NISA・株にも入れる」をONにした予定は、NISAタブの表とグラフにも反映されます。</div>
+        <div class="hint" style="margin-top:8px;">※生前贈与などの%配分でNISA・特定口座株に振り分けた分は、NISAタブにも自動反映されます。</div>
       </div>
 
       <div class="card">
@@ -909,23 +951,79 @@
         <label>種類</label>
         <select id="fuType">
           <option value="income">臨時収入（生前贈与・退職金・遺産など）</option>
-          <option value="reinvest">売却して再投資（持ち株会→株など）</option>
+          <option value="reinvest">売却して再投資（持ち株会→NISAなど）</option>
           <option value="expense">大きな出費（車・家電・旅行など）</option>
+          <option value="contribChange">積立の変更（開始・停止・金額変更）</option>
         </select>
       </div>
       <div class="field-row">
         <div class="field"><label>何年後</label><input type="number" min="1" max="60" step="1" id="fuYears" value="5" /></div>
         <div class="field"><label>予定年齢（自動）</label><input type="text" id="fuAgeDisp" readonly /></div>
       </div>
-      <div class="field"><label>内容</label><input type="text" id="fuTitle" placeholder="例：持ち株会から移行 / 生前贈与で株買い足し" /></div>
-      <div class="field"><label id="fuAmountLabel">金額（万円）</label><input type="number" step="1" id="fuAmount" placeholder="例：200" /></div>
-      <div id="fuStockWrap" class="dyn-fields">
-        <label class="chk"><input type="checkbox" id="fuToNisa" /> NISAタブ（移行・買い足し）にも含める</label>
-        <div class="field-row" id="fuStockRates">
-          <div class="field"><label>想定値上がり（%/年）</label><input type="number" step="0.1" id="fuGrowth" value="3.0" /></div>
-          <div class="field"><label>想定配当利回り（%/年）</label><input type="number" step="0.1" id="fuYield" value="3.5" /></div>
+      <div class="field"><label>内容</label><input type="text" id="fuTitle" placeholder="例：生前贈与 / 持ち株会→NISA移行" /></div>
+
+      <!-- 金額入力（積立変更以外） -->
+      <div class="field" id="fuAmountWrap">
+        <label id="fuAmountLabel">金額（万円）</label>
+        <input type="number" step="1" id="fuAmount" placeholder="例：200" />
+      </div>
+
+      <!-- ① 臨時収入の%自動配分UI -->
+      <div id="fuAllocWrap" class="dyn-fields" style="display:none;">
+        <div class="field">
+          <label>使い道の配分（合計100%・変えると次の行が出ます）</label>
+          <div class="alloc-box" id="fuAllocRows"></div>
+        </div>
+        <div class="field-row" id="fuAllocRates" style="display:none;">
+          <div class="field"><label>NISA/株の値上がり（%/年）</label><input type="number" step="0.1" id="fuAllocGrowth" value="6.0" /></div>
+          <div class="field"><label>NISA/株の配当（%/年）</label><input type="number" step="0.1" id="fuAllocYield" value="0.0" /></div>
         </div>
       </div>
+
+      <!-- ② 売却して再投資（自動差し引き＋繰り返し） -->
+      <div id="fuReinvWrap" class="dyn-fields" style="display:none;">
+        <div class="field-row">
+          <div class="field">
+            <label>どこから引く？（二重計上防止）</label>
+            <select id="fuSource">
+              <option value="持ち株会">持ち株会から引く</option>
+              <option value="銀行貯金">銀行貯金から引く</option>
+              <option value="">引かない（別資金）</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>繰り返し（年ごと）</label>
+            <input type="number" min="0" max="30" step="1" id="fuRepeatYears" value="0" placeholder="0=1回のみ" />
+          </div>
+        </div>
+        <label class="chk"><input type="checkbox" id="fuToNisa" checked /> NISA（非課税）として扱う・NISAタブに反映</label>
+        <div class="field-row" id="fuStockRates">
+          <div class="field"><label>移行先の値上がり（%/年）</label><input type="number" step="0.1" id="fuGrowth" value="1.5" /></div>
+          <div class="field"><label>移行先の配当（%/年）</label><input type="number" step="0.1" id="fuYield" value="3.8" /></div>
+        </div>
+      </div>
+
+      <!-- ③ 積立の変更（開始・停止・金額変更） -->
+      <div id="fuContribWrap" class="dyn-fields" style="display:none;">
+        <div class="field">
+          <label>対象にする明細（複数チェック可）</label>
+          <div class="target-checks" id="fuTargetChecks"></div>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label>どうする？</label>
+            <select id="fuContribAction">
+              <option value="stop">停止（0円にする）</option>
+              <option value="set">開始・金額変更</option>
+            </select>
+          </div>
+          <div class="field" id="fuNewMonthlyWrap" style="display:none;">
+            <label>変更後の毎月額（万円）</label>
+            <input type="number" step="0.1" id="fuNewMonthly" value="2.0" />
+          </div>
+        </div>
+      </div>
+
       <div class="field"><label>メモ</label><textarea id="fuMemo" rows="2" placeholder="未確定なら「仮」など自由にメモ"></textarea></div>
       <div style="display:flex; gap:8px;">
         <button class="btn-danger" id="delFutureBtn" style="display:none;">削除</button>
@@ -976,9 +1074,10 @@
     // =====================================================
     const GAS_WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbyX4EasGO0qgWfda7Q4PAdIfDp0Vv2gXekqiFWDO2e8CdYkmk3iyKrgPG0uPGFiEigo/exec';
 
-    const STORAGE_KEY = 'asset_sim_final_v1';
+    const STORAGE_KEY = 'asset_sim_final_v2';
     const PASS_KEY = 'asset_sim_passcode';
     const PALETTE = ['#2563eb', '#059669', '#f59e0b', '#e11d48', '#7c3aed', '#0891b2', '#ea580c'];
+    const ALLOC_DESTS = ['銀行貯金', 'NISA', '特定口座（株）', 'タンス貯金'];
 
     const HELP_TEXTS = {
       add: {
@@ -987,11 +1086,11 @@
       },
       snow: {
         title: '配当再投資',
-        body: 'NISAなどの配当金を受け取らず、<strong>雪だるま設定の別株プール</strong>へ自動で回し続けて再投資するかを切り替えます。<br>「なし」にすると、配当は再投資せずに受け取る想定になります。'
+        body: 'NISAなどの配当金を受け取らず、<strong>雪だるま設定の別株プール</strong>へ自動で回し続けて再投資するかを切り替えます。<br>※外貨建て保険（レシーブ）は配当を元本に足し戻さず、毎年一定額の配当として計算します。'
       },
       future: {
         title: '未来の予定',
-        body: '下の「未来」タブに登録した<strong>今後の予定（生前贈与・持ち株会移行・退職金・大きな出費など）</strong>を計算に含めるかを切り替えます。'
+        body: '下の「未来」タブに登録した<strong>今後の予定（生前贈与の%配分・持ち株会移行・積立の開始/停止・大きな出費など）</strong>を計算に含めるかを切り替えます。'
       }
     };
 
@@ -1009,17 +1108,17 @@
       snowball: { taxFree: true, growth: 2.0, yieldRate: 3.8 },
       items: [
         { id: '1', category: 'NISA', isTaxFree: true, name: 'NISA：国内高配当', amount: 120, monthly: 0, growth: 2.0, yieldRate: 4.0, purpose: 'unyo' },
-        { id: '2', category: 'NISA', isTaxFree: true, name: 'NISA：オルカン/S&P', amount: 80, monthly: 3, growth: 5.0, yieldRate: 0.0, purpose: 'unyo' },
+        { id: '2', category: 'NISA', isTaxFree: true, name: 'NISA：オルカン/S&P', amount: 80, monthly: 3, growth: 6.0, yieldRate: 0.0, purpose: 'unyo' },
         { id: '3', category: '外貨建て保険', insType: 'レシーブ', isTaxFree: false, name: '外貨建て保険（レシーブ）', amount: 100, monthly: 0, growth: 0, yieldRate: 3.0, purpose: 'unyo' },
-        { id: '4', category: '持ち株会', isTaxFree: false, name: '持ち株会', shares: 100, amount: 30, monthly: 2, growth: 2.0, yieldRate: 3.0, matchPct: 10, purpose: 'unyo' },
+        { id: '4', category: '持ち株会', isTaxFree: false, name: '持ち株会', shares: 100, annualGiftShares: 100, amount: 30, monthly: 2, growth: 2.0, yieldRate: 3.0, matchPct: 10, purpose: 'unyo' },
         { id: '5', category: '個人年金保険', isTaxFree: false, name: '個人年金保険', amount: 60, monthly: 1, growth: 1.0, yieldRate: 0, purpose: 'tsumi' },
         { id: '6', category: '銀行貯金', isTaxFree: false, name: '銀行貯金', amount: 100, monthly: 2, growth: 0.1, yieldRate: 0, purpose: 'tsumi' },
         { id: '7', category: 'タンス貯金', isTaxFree: true, name: 'タンス貯金', amount: 20, monthly: 0, growth: 0, yieldRate: 0, purpose: 'tsumi' }
       ],
       futures: [
-        { id: 'f1', type: 'reinvest', toNisa: true, yearsLater: 5, title: '持ち株会から株へ移行（仮）', amount: 150, growth: 3.0, yieldRate: 3.5, memo: '' },
-        { id: 'f2', type: 'income', toNisa: true, yearsLater: 10, title: '生前贈与で株買い足し（仮）', amount: 200, growth: 3.5, yieldRate: 3.0, memo: '' },
-        { id: 'f3', type: 'expense', toNisa: false, yearsLater: 6, title: '大きな買い物（仮）', amount: 200, growth: 0, yieldRate: 0, memo: '' }
+        { id: 'f1', type: 'reinvest', sourceCat: '持ち株会', repeatYears: 0, toNisa: true, yearsLater: 1, title: '持ち株会からNISAへ移行（仮）', amount: 180, growth: 1.5, yieldRate: 3.8, memo: '' },
+        { id: 'f2', type: 'income', yearsLater: 1, title: '生前贈与（仮）', amount: 70, allocations: [{ pct: 100, dest: 'NISA' }], growth: 6.0, yieldRate: 0, memo: '' },
+        { id: 'f3', type: 'expense', yearsLater: 6, title: '大きな買い物（仮）', amount: 200, memo: '' }
       ]
     };
 
@@ -1030,10 +1129,11 @@
     let editingFutureId = null;
     let tableStep = 5;
     let lastSimHistory = [];
+    let currentAllocs = [{ pct: 100, dest: '銀行貯金' }];
 
     function loadLocalState() {
       try {
-        const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('asset_sim_ui_v7');
+        const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('asset_sim_final_v1');
         if (raw) {
           const parsed = JSON.parse(raw);
           if (!Array.isArray(parsed.futures)) parsed.futures = [];
@@ -1089,7 +1189,7 @@
     }
 
     async function loadFromGas(pass) {
-      if (!GAS_WEB_APP_URL) return false;
+      if (!GAS_WEB_APP_URL) return { ok: false };
       setSyncStatus('クラウドから読込中...');
       try {
         const json = await gasRequest({ action: 'load', pass });
@@ -1168,22 +1268,15 @@
 
     document.getElementById('lockSubmitBtn').addEventListener('click', async () => {
       const pass = document.getElementById('lockPassInput').value.trim();
-      if (!pass) {
-        document.getElementById('lockErr').textContent = 'パスコードを入力してください';
-        return;
-      }
+      if (!pass) { document.getElementById('lockErr').textContent = 'パスコードを入力してください'; return; }
       document.getElementById('lockErr').textContent = '確認中...';
       const res = await loadFromGas(pass);
       if (res.ok) {
         activePasscode = pass;
-        if (document.getElementById('lockRemember').checked) {
-          localStorage.setItem(PASS_KEY, pass);
-        }
+        if (document.getElementById('lockRemember').checked) localStorage.setItem(PASS_KEY, pass);
         document.getElementById('lockScreen').classList.add('hidden');
         document.getElementById('lockErr').textContent = '';
-        syncSliders();
-        updateAll();
-        showToast('ログインしました！');
+        syncSliders(); updateAll(); showToast('ログインしました！');
       } else {
         document.getElementById('lockErr').textContent = res.error;
       }
@@ -1191,21 +1284,13 @@
 
     document.getElementById('syncSaveBtn').addEventListener('click', () => saveToGas(true));
     document.getElementById('syncLoadBtn').addEventListener('click', async () => {
-      if (!GAS_WEB_APP_URL) {
-        showToast('ローカルモードです');
-        return;
-      }
+      if (!GAS_WEB_APP_URL) { showToast('ローカルモードです'); return; }
       const res = await loadFromGas(activePasscode);
-      if (res.ok) {
-        syncSliders();
-        updateAll();
-        showToast('最新データを読み込みました！');
-      } else {
-        showToast(res.error || '読込に失敗しました');
-      }
+      if (res.ok) { syncSliders(); updateAll(); showToast('最新データを読み込みました！'); }
+      else { showToast(res.error || '読込に失敗しました'); }
     });
 
-    // ==================== UI 共通ヘルパー ====================
+    // ==================== UI ヘルパー ====================
     function showToast(msg = '反映しました！') {
       const el = document.getElementById('toast');
       el.textContent = msg;
@@ -1275,6 +1360,54 @@
       updateSimulationOnly();
     }
 
+    // ==================== 配分UI（生前贈与など） ====================
+    function renderAllocRows() {
+      const wrap = document.getElementById('fuAllocRows');
+      wrap.innerHTML = currentAllocs.map((a, idx) => `
+        <div class="alloc-row">
+          <input type="number" min="0" max="100" step="1" value="${a.pct}" data-aidx="${idx}" class="alloc-pct" />
+          <span style="font-size:0.8rem;font-weight:900;">% ➜</span>
+          <select data-aidx="${idx}" class="alloc-dest">
+            ${ALLOC_DESTS.map(d => `<option value="${d}" ${a.dest === d ? 'selected' : ''}>${d}</option>`).join('')}
+          </select>
+        </div>
+      `).join('');
+
+      const hasStock = currentAllocs.some(a => a.pct > 0 && (a.dest === 'NISA' || a.dest === '特定口座（株）'));
+      document.getElementById('fuAllocRates').style.display = hasStock ? 'grid' : 'none';
+
+      wrap.querySelectorAll('.alloc-pct').forEach(inp => {
+        inp.addEventListener('change', e => {
+          const i = Number(e.target.dataset.aidx);
+          let val = Math.max(0, Math.min(100, parseInt(e.target.value, 10) || 0));
+          currentAllocs[i].pct = val;
+          // 後ろの行を再計算（100%超えないようにして、残りがあれば自動で次の行を追加）
+          let used = 0;
+          const next = [];
+          for (let k = 0; k <= i; k++) {
+            const p = Math.min(currentAllocs[k].pct, Math.max(0, 100 - used));
+            next.push({ pct: p, dest: currentAllocs[k].dest });
+            used += p;
+          }
+          if (used < 100) {
+            const prevNextDest = currentAllocs[i + 1]?.dest || ALLOC_DESTS.find(d => !next.some(n => n.dest === d)) || 'NISA';
+            next.push({ pct: 100 - used, dest: prevNextDest });
+          }
+          currentAllocs = next;
+          renderAllocRows();
+        });
+      });
+
+      wrap.querySelectorAll('.alloc-dest').forEach(sel => {
+        sel.addEventListener('change', e => {
+          const i = Number(e.target.dataset.aidx);
+          currentAllocs[i].dest = e.target.value;
+          const hasStockNow = currentAllocs.some(a => a.pct > 0 && (a.dest === 'NISA' || a.dest === '特定口座（株）'));
+          document.getElementById('fuAllocRates').style.display = hasStockNow ? 'grid' : 'none';
+        });
+      });
+    }
+
     // ==================== シミュレーション計算 ====================
     function simulate(targetAge) {
       const curAge = calcAge(state.basic.birthday);
@@ -1282,9 +1415,15 @@
       const opt = state.options;
       const taxFactor = 1 - (Number(state.basic.taxRate) || 0) / 100;
 
-      const list = state.items.map(it => ({ ...it, bal: Number(it.amount) || 0, lastDiv: 0 }));
+      const list = state.items.map(it => ({
+        ...it,
+        bal: Number(it.amount) || 0,
+        curMonthly: Number(it.monthly) || 0,
+        lastDiv: 0
+      }));
       let snowBal = 0;
       let cashEventsPool = 0;
+      let receiveDivPool = 0; // レシーブ等の受取配当プール（元本には足さない）
       const stockFutureBuckets = [];
 
       const baseMonthlyTotal = state.items.reduce((s, it) => s + (Number(it.monthly) || 0), 0);
@@ -1311,6 +1450,7 @@
             if (it.category === 'NISA') divNisaOnly += netDiv;
           });
         } else {
+          // プレゼント型は未来計算で3倍額へ切り替え
           if (i === 1) {
             list.forEach(it => {
               if (it.category === '外貨建て保険' && it.insType === 'プレゼント') {
@@ -1319,30 +1459,81 @@
             });
           }
 
+          // 未来の予定を反映
           if (opt.includeFuture) {
-            state.futures.filter(fu => Number(fu.yearsLater) === i).forEach(fu => {
-              const amt = Number(fu.amount) || 0;
-              if (fu.type === 'expense') {
-                cashEventsPool -= amt;
-              } else if (fu.toNisa || fu.type === 'reinvest') {
-                stockFutureBuckets.push({
-                  title: fu.title,
-                  bal: amt,
-                  growth: Number(fu.growth) || 0,
-                  yieldRate: Number(fu.yieldRate) || 0,
-                  lastDiv: 0
+            state.futures.forEach(fu => {
+              const startY = Number(fu.yearsLater) || 0;
+              const rep = Number(fu.repeatYears) || 0;
+              const isMatch = (i === startY) || (rep > 0 && i > startY && (i - startY) % rep === 0);
+              if (!isMatch) return;
+
+              if (fu.type === 'contribChange') {
+                // 積立の開始・停止・金額変更
+                const targets = Array.isArray(fu.targetIds) ? fu.targetIds : [];
+                const nextM = fu.contribAction === 'stop' ? 0 : (Number(fu.newMonthly) || 0);
+                list.forEach(it => {
+                  if (targets.includes(it.id)) it.curMonthly = nextM;
                 });
-              } else {
-                cashEventsPool += amt;
+              } else if (fu.type === 'expense') {
+                cashEventsPool -= (Number(fu.amount) || 0);
+              } else if (fu.type === 'income') {
+                const totalAmt = Number(fu.amount) || 0;
+                const allocs = Array.isArray(fu.allocations) && fu.allocations.length
+                  ? fu.allocations
+                  : [{ pct: 100, dest: fu.toNisa ? 'NISA' : '銀行貯金' }];
+                allocs.forEach(a => {
+                  const part = totalAmt * ((Number(a.pct) || 0) / 100);
+                  if (part <= 0) return;
+                  if (a.dest === 'NISA' || a.dest === '特定口座（株）') {
+                    stockFutureBuckets.push({
+                      title: `${fu.title}（${a.dest}）`,
+                      bal: part,
+                      growth: Number(fu.growth) || 0,
+                      yieldRate: Number(fu.yieldRate) || 0,
+                      isTaxFree: a.dest === 'NISA',
+                      lastDiv: 0
+                    });
+                  } else {
+                    cashEventsPool += part;
+                  }
+                });
+              } else if (fu.type === 'reinvest') {
+                const amt = Number(fu.amount) || 0;
+                let movedAmt = amt;
+                if (fu.sourceCat) {
+                  const src = list.find(x => x.category === fu.sourceCat && x.bal > 0);
+                  if (!src) return;
+                  movedAmt = Math.min(src.bal, amt);
+                  src.bal -= movedAmt;
+                }
+                if (movedAmt > 0) {
+                  stockFutureBuckets.push({
+                    title: fu.title,
+                    bal: movedAmt,
+                    growth: Number(fu.growth) || 0,
+                    yieldRate: Number(fu.yieldRate) || 0,
+                    isTaxFree: fu.toNisa !== false,
+                    lastDiv: 0
+                  });
+                }
               }
             });
           }
 
+          // 各資産の積立・付与株・値上がり・配当
           list.forEach(it => {
             if (opt.addMonthly) {
               const matchFactor = it.category === '持ち株会' ? (1 + (Number(it.matchPct) || 0) / 100) : 1;
-              const mAdd = (Number(it.monthly) || 0) * monthlyScale * matchFactor;
+              const mAdd = (Number(it.curMonthly) || 0) * monthlyScale * matchFactor;
               it.bal += mAdd * 12;
+            }
+
+            // 持ち株会の毎年付与株（例：100株/年）
+            if (it.category === '持ち株会' && (Number(it.annualGiftShares) || 0) > 0) {
+              const baseShares = Math.max(1, Number(it.shares) || 0);
+              const unitPriceMan = (Number(it.amount) || 0) / baseShares; // 概算1株単価（万円）
+              const giftValMan = unitPriceMan * Number(it.annualGiftShares);
+              it.bal += giftValMan;
             }
 
             const yRate = Math.max(0, (Number(it.yieldRate) || 0) + opt.divOffset) / 100;
@@ -1350,6 +1541,7 @@
             const gRate = it.category === 'タンス貯金' ? 0 : (gBase + opt.rateOffset) / 100;
 
             const isFree = Boolean(it.isTaxFree) || it.category === 'タンス貯金';
+            const isReceive = it.category === '外貨建て保険' && it.insType === 'レシーブ';
             const rawDiv = it.bal * yRate;
             const netDiv = isFree ? rawDiv : rawDiv * taxFactor;
 
@@ -1360,14 +1552,18 @@
             if (it.category === 'NISA') {
               divNisaOnly += netDiv;
               if (opt.divSnowball) snowBal += netDiv;
+            } else if (isReceive) {
+              // レシーブは元本に組み込まず、毎年一定額の受取配当とする
+              receiveDivPool += netDiv;
             } else if (opt.divSnowball) {
               it.bal += netDiv;
             }
           });
 
+          // 未来の移行・贈与で株に回したプール
           stockFutureBuckets.forEach(rb => {
             const rawD = rb.bal * (Math.max(0, rb.yieldRate + opt.divOffset) / 100);
-            const netD = rawD * taxFactor;
+            const netD = rb.isTaxFree ? rawD : rawD * taxFactor;
             rb.bal *= (1 + (rb.growth + opt.rateOffset) / 100);
             if (opt.divSnowball) rb.bal += netD;
             rb.lastDiv = netD;
@@ -1375,6 +1571,7 @@
             divAll += netD;
           });
 
+          // 別株プール（NISA配当の雪だるま）
           if (opt.divSnowball) {
             const sbTax = state.snowball.taxFree ? 1 : taxFactor;
             divSnow = snowBal * (Math.max(0, Number(state.snowball.yieldRate) || 0) / 100) * sbTax;
@@ -1387,7 +1584,7 @@
 
         const nisaBal = list.filter(x => x.category === 'NISA').reduce((s, x) => s + x.bal, 0);
         const futureStockBal = stockFutureBuckets.reduce((s, r) => s + r.bal, 0);
-        const total = list.reduce((s, x) => s + x.bal, 0) + snowBal + futureStockBal + cashEventsPool;
+        const total = list.reduce((s, x) => s + x.bal, 0) + snowBal + futureStockBal + cashEventsPool + receiveDivPool;
 
         history.push({
           age, total, divAll, nisaBal, snowBal, futureStockBal,
@@ -1395,6 +1592,7 @@
           divNisaOnly, divSnow, divFutureStock,
           divNisaAll: divNisaOnly + divSnow + divFutureStock,
           cashEventsPool,
+          receiveDivPool,
           breakdown: list.map(x => ({ name: x.name, category: x.category, purpose: x.purpose, bal: x.bal, div: x.lastDiv })),
           futureBuckets: stockFutureBuckets.map(r => ({ title: r.title, bal: r.bal, div: r.lastDiv }))
         });
@@ -1424,6 +1622,18 @@
           </div>
         `);
       });
+
+      if (end.receiveDivPool > 0) {
+        rows.push(`
+          <div class="detail-row" style="background:#fef9c3;">
+            <div>
+              <div class="d-name"><span class="tag t-tsumi">受取累計</span>レシーブ配当の累計（単利）</div>
+              <div class="d-sub">元本には足さず、毎年一定額を積み上げ</div>
+            </div>
+            <div class="d-val">${fmtMan(end.receiveDivPool)}</div>
+          </div>
+        `);
+      }
 
       if (end.snowBal > 0 || opt.divSnowball) {
         rows.push(`
@@ -1457,7 +1667,7 @@
           <div class="detail-row" style="background:${plus ? '#ecfdf5' : '#fff1f2'};">
             <div>
               <div class="d-name"><span class="tag ${plus ? 't-inc' : 't-exp'}">予定収支</span>臨時収入・大きな出費の合計</div>
-              <div class="d-sub">未来タブの現金イベント合算</div>
+              <div class="d-sub">未来タブの現金配分・出費合算</div>
             </div>
             <div class="d-val" style="color:${plus ? 'var(--green)' : 'var(--red)'};">${plus ? '+' : ''}${fmtMan(end.cashEventsPool)}</div>
           </div>
@@ -1644,19 +1854,40 @@
 
       const sorted = [...state.futures].sort((a, b) => (Number(a.yearsLater) || 0) - (Number(b.yearsLater) || 0));
       document.getElementById('futureList').innerHTML = sorted.length ? sorted.map(fu => {
+        if (fu.type === 'contribChange') {
+          const names = (fu.targetIds || []).map(id => state.items.find(x => x.id === id)?.name || '').filter(Boolean).join('・');
+          const actTxt = fu.contribAction === 'stop' ? '積立停止' : `月${fu.newMonthly}万に変更`;
+          return `
+            <div class="meisai-item" onclick="editFuture('${fu.id}')">
+              <div>
+                <div class="m-name"><span class="tag t-chg">積立変更</span>${fu.title}</div>
+                <div class="m-meta">${fu.yearsLater}年後（${curAge + Number(fu.yearsLater)}歳） / 対象: ${names || '未選択'}</div>
+              </div>
+              <div class="m-right">
+                <div class="m-val" style="color:var(--blue);font-size:0.82rem;">${actTxt}</div>
+                <div class="m-meta">編集 ›</div>
+              </div>
+            </div>
+          `;
+        }
         const tag = fu.type === 'income'
           ? '<span class="tag t-inc">臨時収入</span>'
           : fu.type === 'reinvest'
             ? '<span class="tag t-reinv">移行/再投資</span>'
             : '<span class="tag t-exp">出費</span>';
-        const nBadge = (fu.type !== 'expense' && (fu.toNisa || fu.type === 'reinvest')) ? '<span class="tag t-nisa">NISA連動</span>' : '';
+        const hasAllocStock = fu.type === 'income' && (fu.allocations || []).some(a => a.pct > 0 && (a.dest === 'NISA' || a.dest === '特定口座（株）'));
+        const nBadge = ((fu.type === 'reinvest' && fu.toNisa !== false) || hasAllocStock) ? '<span class="tag t-nisa">NISA連動</span>' : '';
         const valStr = fu.type === 'expense' ? `-${fmtMan(fu.amount)}` : `+${fmtMan(fu.amount)}`;
         const valColor = fu.type === 'expense' ? 'var(--red)' : fu.type === 'reinvest' ? 'var(--purple)' : 'var(--green)';
+        const allocSub = fu.type === 'income' && Array.isArray(fu.allocations)
+          ? ' / ' + fu.allocations.map(a => `${a.dest}${a.pct}%`).join('・')
+          : '';
+        const repSub = fu.type === 'reinvest' && fu.repeatYears > 0 ? ` / ${fu.repeatYears}年ごと` : '';
         return `
           <div class="meisai-item" onclick="editFuture('${fu.id}')">
             <div>
               <div class="m-name">${tag}${nBadge}${fu.title}</div>
-              <div class="m-meta">${fu.yearsLater}年後（${curAge + Number(fu.yearsLater)}歳）${(fu.toNisa || fu.type === 'reinvest') && fu.type !== 'expense' ? ` / 年利${fu.growth}%・配当${fu.yieldRate}%` : ''}</div>
+              <div class="m-meta">${fu.yearsLater}年後（${curAge + Number(fu.yearsLater)}歳）${allocSub}${repSub}</div>
             </div>
             <div class="m-right">
               <div class="m-val" style="color:${valColor};">${valStr}</div>
@@ -1674,10 +1905,13 @@
         let meta = '';
         if (it.category === '外貨建て保険' && it.insType === 'プレゼント') {
           meta = `${pTag} 将来額: ${fmtMan((Number(it.amount) || 0) * 3)}（3倍）`;
+        } else if (it.category === '外貨建て保険' && it.insType === 'レシーブ') {
+          meta = `${pTag} 配当${it.yieldRate || 0}%（毎年一定・単利）`;
         } else if (it.category === 'タンス貯金') {
           meta = `${pTag} 毎月${it.monthly || 0}万`;
         } else if (it.category === '持ち株会') {
-          meta = `${pTag} ${it.shares || 0}株 / 毎月${it.monthly || 0}万 / 奨励金${it.matchPct || 0}%`;
+          const gift = Number(it.annualGiftShares) || 0;
+          meta = `${pTag} ${it.shares || 0}株${gift ? `(+年${gift}株)` : ''} / 毎月${it.monthly || 0}万 / 奨励金${it.matchPct || 0}%`;
         } else {
           meta = `${pTag} 毎月${it.monthly || 0}万 / 年利${it.growth || 0}% / 配当${it.yieldRate || 0}%`;
         }
@@ -1741,7 +1975,8 @@
               <div class="field-row">
                 <div class="field"><label>現在の金額（万円）</label><input type="number" step="0.1" id="fAmount" value="${v('amount', '')}" /></div>
                 <div class="field"><label>配当利回り（%/年）</label><input type="number" step="0.1" id="fYield" value="${v('yieldRate', 3.0)}" /></div>
-              </div>`;
+              </div>
+              <div class="hint">※配当は元本に組み込まず、毎年一定額（単利）で計算します。</div>`;
           } else if (t === 'プレゼント') {
             sub.innerHTML = `
               <div class="field-row">
@@ -1769,13 +2004,15 @@
             <div class="field"><label>現在の金額（万円）</label><input type="number" step="0.1" id="fAmount" value="${v('amount', '')}" /></div>
           </div>
           <div class="field-row">
-            <div class="field"><label>毎月積立（万円）</label><input type="number" step="0.1" id="fMonthly" value="${v('monthly', 0)}" /></div>
+            <div class="field"><label>毎年もらえる株数（株/年）</label><input type="number" step="1" id="fAnnualGiftShares" value="${v('annualGiftShares', 0)}" /></div>
             <div class="field"><label>奨励金（%・上乗せ）</label><input type="number" step="1" id="fMatchPct" value="${v('matchPct', 10)}" /></div>
           </div>
           <div class="field-row">
+            <div class="field"><label>毎月積立（万円）</label><input type="number" step="0.1" id="fMonthly" value="${v('monthly', 0)}" /></div>
             <div class="field"><label>想定利回り（%/年）</label><input type="number" step="0.1" id="fGrowth" value="${v('growth', 2.0)}" /></div>
-            <div class="field"><label>配当利回り（%/年）</label><input type="number" step="0.1" id="fYield" value="${v('yieldRate', 3.0)}" /></div>
-          </div>`;
+          </div>
+          <div class="field"><label>配当利回り（%/年）</label><input type="number" step="0.1" id="fYield" value="${v('yieldRate', 3.0)}" /></div>
+          <div class="hint">※「毎年もらえる株数」は、現在金額÷保有数から算出した概算株価で毎年加算されます。</div>`;
       } else if (cat === 'タンス貯金') {
         box.innerHTML = `
           <div class="field"><label>名称</label><input type="text" id="fName" value="${v('name', 'タンス貯金')}" /></div>
@@ -1825,13 +2062,25 @@
     }
     function closeModal(id) { document.getElementById(id).classList.remove('open'); }
 
+    function renderTargetCheckboxes(selectedIds = []) {
+      const wrap = document.getElementById('fuTargetChecks');
+      wrap.innerHTML = state.items.map(it => `
+        <label class="chk">
+          <input type="checkbox" class="fu-target-cb" value="${it.id}" ${selectedIds.includes(it.id) ? 'checked' : ''} />
+          <span>${it.name}（現在月${it.monthly || 0}万）</span>
+        </label>
+      `).join('');
+    }
+
     function updateFutureModalUI() {
       const t = document.getElementById('fuType').value;
       const yrs = Number(document.getElementById('fuYears').value) || 0;
       document.getElementById('fuAgeDisp').value = `${calcAge(state.basic.birthday) + yrs}歳`;
-      document.getElementById('fuStockWrap').style.display = t === 'expense' ? 'none' : 'flex';
-      if (t === 'reinvest') document.getElementById('fuToNisa').checked = true;
-      document.getElementById('fuStockRates').style.display = document.getElementById('fuToNisa').checked ? 'grid' : 'none';
+      document.getElementById('fuAmountWrap').style.display = t === 'contribChange' ? 'none' : 'block';
+      document.getElementById('fuAllocWrap').style.display = t === 'income' ? 'flex' : 'none';
+      document.getElementById('fuReinvWrap').style.display = t === 'reinvest' ? 'flex' : 'none';
+      document.getElementById('fuContribWrap').style.display = t === 'contribChange' ? 'flex' : 'none';
+      document.getElementById('fuNewMonthlyWrap').style.display = document.getElementById('fuContribAction').value === 'set' ? 'block' : 'none';
       document.getElementById('fuAmountLabel').textContent = t === 'expense' ? '出費金額（万円）' : t === 'reinvest' ? '移行・再投資する金額（万円）' : '収入金額（万円）';
     }
 
@@ -1840,12 +2089,21 @@
       document.getElementById('futureModalTitle').textContent = '未来の予定を追加';
       document.getElementById('delFutureBtn').style.display = 'none';
       document.getElementById('fuType').value = 'income';
-      document.getElementById('fuYears').value = 5;
+      document.getElementById('fuYears').value = 1;
       document.getElementById('fuTitle').value = '';
       document.getElementById('fuAmount').value = '';
-      document.getElementById('fuToNisa').checked = false;
-      document.getElementById('fuGrowth').value = 3.0;
-      document.getElementById('fuYield').value = 3.5;
+      currentAllocs = [{ pct: 100, dest: '銀行貯金' }];
+      renderAllocRows();
+      document.getElementById('fuAllocGrowth').value = 6.0;
+      document.getElementById('fuAllocYield').value = 0.0;
+      document.getElementById('fuSource').value = '持ち株会';
+      document.getElementById('fuRepeatYears').value = 0;
+      document.getElementById('fuToNisa').checked = true;
+      document.getElementById('fuGrowth').value = 1.5;
+      document.getElementById('fuYield').value = 3.8;
+      renderTargetCheckboxes([]);
+      document.getElementById('fuContribAction').value = 'stop';
+      document.getElementById('fuNewMonthly').value = 2.0;
       document.getElementById('fuMemo').value = '';
       updateFutureModalUI();
       document.getElementById('modalFuture').classList.add('open');
@@ -1860,10 +2118,21 @@
       document.getElementById('fuType').value = fu.type;
       document.getElementById('fuYears').value = fu.yearsLater;
       document.getElementById('fuTitle').value = fu.title;
-      document.getElementById('fuAmount').value = fu.amount;
-      document.getElementById('fuToNisa').checked = Boolean(fu.toNisa || fu.type === 'reinvest');
-      document.getElementById('fuGrowth').value = fu.growth || 0;
-      document.getElementById('fuYield').value = fu.yieldRate || 0;
+      document.getElementById('fuAmount').value = fu.amount || '';
+      currentAllocs = Array.isArray(fu.allocations) && fu.allocations.length
+        ? JSON.parse(JSON.stringify(fu.allocations))
+        : [{ pct: 100, dest: fu.toNisa ? 'NISA' : '銀行貯金' }];
+      renderAllocRows();
+      document.getElementById('fuAllocGrowth').value = fu.growth ?? 6.0;
+      document.getElementById('fuAllocYield').value = fu.yieldRate ?? 0.0;
+      document.getElementById('fuSource').value = fu.sourceCat ?? '持ち株会';
+      document.getElementById('fuRepeatYears').value = fu.repeatYears || 0;
+      document.getElementById('fuToNisa').checked = fu.toNisa !== false;
+      document.getElementById('fuGrowth').value = fu.growth ?? 1.5;
+      document.getElementById('fuYield').value = fu.yieldRate ?? 3.8;
+      renderTargetCheckboxes(Array.isArray(fu.targetIds) ? fu.targetIds : []);
+      document.getElementById('fuContribAction').value = fu.contribAction || 'stop';
+      document.getElementById('fuNewMonthly').value = fu.newMonthly ?? 2.0;
       document.getElementById('fuMemo').value = fu.memo || '';
       updateFutureModalUI();
       document.getElementById('modalFuture').classList.add('open');
@@ -1920,7 +2189,7 @@
     document.getElementById('inCategory').addEventListener('change', e => renderCategoryFields(e.target.value, {}));
     document.getElementById('fuType').addEventListener('change', updateFutureModalUI);
     document.getElementById('fuYears').addEventListener('input', updateFutureModalUI);
-    document.getElementById('fuToNisa').addEventListener('change', updateFutureModalUI);
+    document.getElementById('fuContribAction').addEventListener('change', updateFutureModalUI);
 
     document.getElementById('mAge').addEventListener('input', e => {
       state.options.targetAge = Number(e.target.value);
@@ -1991,14 +2260,27 @@
       const obj = {
         id: editingFutureId || ('f' + Date.now()),
         type: t,
-        toNisa: t !== 'expense' && document.getElementById('fuToNisa').checked,
         yearsLater: Math.max(1, parseInt(document.getElementById('fuYears').value, 10) || 1),
         title: document.getElementById('fuTitle').value.trim() || '予定',
-        amount: parseFloat(document.getElementById('fuAmount').value) || 0,
-        growth: parseFloat(document.getElementById('fuGrowth').value) || 0,
-        yieldRate: parseFloat(document.getElementById('fuYield').value) || 0,
+        amount: t === 'contribChange' ? 0 : (parseFloat(document.getElementById('fuAmount').value) || 0),
         memo: document.getElementById('fuMemo').value.trim()
       };
+      if (t === 'income') {
+        obj.allocations = JSON.parse(JSON.stringify(currentAllocs));
+        obj.growth = parseFloat(document.getElementById('fuAllocGrowth').value) || 0;
+        obj.yieldRate = parseFloat(document.getElementById('fuAllocYield').value) || 0;
+      } else if (t === 'reinvest') {
+        obj.sourceCat = document.getElementById('fuSource').value;
+        obj.repeatYears = parseInt(document.getElementById('fuRepeatYears').value, 10) || 0;
+        obj.toNisa = document.getElementById('fuToNisa').checked;
+        obj.growth = parseFloat(document.getElementById('fuGrowth').value) || 0;
+        obj.yieldRate = parseFloat(document.getElementById('fuYield').value) || 0;
+      } else if (t === 'contribChange') {
+        obj.targetIds = Array.from(document.querySelectorAll('.fu-target-cb:checked')).map(el => el.value);
+        obj.contribAction = document.getElementById('fuContribAction').value;
+        obj.newMonthly = parseFloat(document.getElementById('fuNewMonthly').value) || 0;
+      }
+
       if (editingFutureId) {
         const idx = state.futures.findIndex(x => x.id === editingFutureId);
         if (idx >= 0) state.futures[idx] = obj;
@@ -2007,6 +2289,7 @@
       }
       closeModal('modalFuture'); updateAll(); saveToGas(true);
     });
+
     document.getElementById('delFutureBtn').addEventListener('click', () => {
       if (editingFutureId) state.futures = state.futures.filter(x => x.id !== editingFutureId);
       closeModal('modalFuture'); updateAll(); saveToGas(true);
@@ -2034,7 +2317,11 @@
         if (obj.insType === 'プレゼント') { obj.growth = 0; obj.yieldRate = 0; }
         if (obj.insType === 'カレンシー') obj.yieldRate = 0;
       } else if (cat === '持ち株会') {
-        obj.name = '持ち株会'; obj.shares = num('fShares'); obj.matchPct = num('fMatchPct'); obj.isTaxFree = false;
+        obj.name = '持ち株会';
+        obj.shares = num('fShares');
+        obj.annualGiftShares = num('fAnnualGiftShares');
+        obj.matchPct = num('fMatchPct');
+        obj.isTaxFree = false;
       } else if (cat === 'タンス貯金') {
         obj.growth = 0; obj.yieldRate = 0;
       } else if (cat === 'その他') {
@@ -2060,8 +2347,8 @@
       bg.addEventListener('click', e => { if (e.target === bg) bg.classList.remove('open'); });
     });
 
-    // 起動
     initAuth();
   </script>
+<script>if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(()=>{});}</script>
 </body>
 </html>
